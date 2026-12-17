@@ -108,6 +108,7 @@ h2{font-size:20px;margin-bottom:10px}
     <span class="logo-badge">Уголок детства</span>
     <span class="spacer"></span>
     <span class="muted" id="userBadge"></span>
+    <button class="btn gray sm" onclick="logout()" title="Выйти из аккаунта">Выйти</button>
   </div>
   <div id="main"><div id="view"></div></div>
   <div id="tabbar"></div>
@@ -398,6 +399,14 @@ function renderWorker(){
  $('pView').innerHTML=`
   <h2>📥 Заявки на бронь</h2>
   <div class="hint"><b>Как работать с заявкой:</b> «Одобрить» — приготовь товар к приходу клиента. «Отклонить» — заявка отменится, клиент увидит твой ответ. «Принять оплату» — нажимай, когда клиент УЖЕ заплатил в магазине: оплата на сайте невозможна, только бронирование и корзина.</div>
+  <div class="card" style="padding:12px"><h3 style="margin:0 0 8px">🔍 Выдача по коду брони</h3>
+   <input class="inp" id="codeInp" style="margin-bottom:8px" placeholder="Код с QR клиента: УД-1234 или 1234">
+   <div style="display:flex;gap:8px;flex-wrap:wrap">
+    <button class="btn sm" onclick="findCode()">Найти заявку</button>
+    <button class="btn gray sm" onclick="manualForm()">Оформить выдачу вручную</button>
+   </div>
+   <div id="codeRes" style="margin-top:10px"></div>
+  </div>
   <div id="reqFresh"><h3 style="margin:0 0 8px">Новые (${fresh.length})</h3>
   ${fresh.map(o=>workerCard(o)).join('')||'<p class="muted">Новых заявок нет.</p>'}</div>
   <h3 style="margin:16px 0 8px">Обработанные (${done.length})</h3>
@@ -431,6 +440,57 @@ function orderApprove(id){const o=S.orders.find(x=>x.id==id);if(!o)return;o.stat
 function orderReject(id){const o=S.orders.find(x=>x.id==id);if(!o)return;const why=prompt('Причина отклонения (клиент увидит):')||'';o.status='no';o.reply=why;save();renderWorker();toast('Заявка отклонена')}
 function orderReply(id){const o=S.orders.find(x=>x.id==id);if(!o)return;const r=prompt('Комментарий клиенту (напр. «приходите вовремя, людей много»):');if(r==null)return;o.reply=r;save();renderWorker();toast('Комментарий сохранён')}
 function orderPaid(id){const o=S.orders.find(x=>x.id==id);if(!o)return;const s=prompt('Сколько человек заплатил (₽)?',String(o.total));if(s==null)return;const n=parseFloat(s.replace(',','.'));if(isNaN(n)){toast('Не число — попробуй ещё раз');return}o.status='paid';o.paidSum=n;o.paidAt=Date.now();save();renderWorker();toast('Отмечено: получено '+money(n))}
+function findCode(){
+ let c=($('codeInp').value||'').trim().toUpperCase().replace(/\s+/g,'');
+ if(!c){toast('Введи код брони');return}
+ if(!/^УД-/.test(c)&&/^\d{4}$/.test(c))c='УД-'+c;
+ const o=S.orders.find(x=>x.code.toUpperCase()==c);
+ const box=$('codeRes');
+ if(!o){box.innerHTML='<div class="reply-box" style="background:#fff3df">Заявки с таким кодом на этом устройстве нет — похоже, клиент бронировал со своего телефона. Нажми «Оформить выдачу вручную» и запиши выдачу здесь.</div>';return}
+ box.innerHTML='<div style="margin-top:4px">'+workerCard(o)+'</div>';
+}
+let manualItems=[{id:PRODUCTS[0].id,qty:1}];
+function manualForm(){
+ manualItems=[{id:PRODUCTS[0].id,qty:1}];
+ $('pView').innerHTML=`
+  <h2>✍️ Оформить выдачу вручную</h2>
+  <div class="hint">Для клиента, который забронировал со своего телефона: его заявка хранится у него — сюда она не прилетает. Запиши выдачу здесь. Оплата — только наличными в магазине, на сайте платить нельзя.</div>
+  <div class="card">
+   <input class="inp" id="mNick" placeholder="Имя клиента (не обязательно)">
+   <input class="inp" id="mPhone" type="tel" placeholder="Телефон клиента (не обязательно)">
+   <input class="inp" id="mCode" placeholder="Код брони с QR (если есть): УД-1234">
+   <div id="mRows"></div>
+   <button class="btn gray sm" onclick="manualAddRow()">+ Добавить ещё товар</button>
+   <div class="line" style="margin-top:8px"><b>К оплате:</b><b id="mSum" style="color:var(--p)"></b></div>
+   <button class="btn" style="margin-top:8px" onclick="manualPaid()">✅ Отметить: оплачено и выдано</button>
+   <button class="btn gray" onclick="workerNav('req')">← Назад к заявкам</button>
+  </div>`;
+ manualDraw();
+}
+function manualDraw(){
+ const rows=manualItems.map((it,i)=>{
+  const p=PRODUCTS.find(x=>x.id==it.id)||PRODUCTS[0];
+  return `<div class="line"><select onchange="manualSetId(${i},this.value)" style="flex:1;padding:8px;border:1px solid #e3ddf5;border-radius:10px">${PRODUCTS.map(x=>`<option value="${x.id}" ${x.id==it.id?'selected':''}>${esc(x.title)} — ${x.price} ₽</option>`).join('')}</select>
+   <input type="number" value="${it.qty}" min="1" style="width:56px;padding:6px;border:1px solid #e3ddf5;border-radius:8px" onchange="manualSetQty(${i},this.value)">
+   <b style="white-space:nowrap">${money(p.price*it.qty)}</b></div>`}).join('');
+ $('mRows').innerHTML=rows||'';
+ $('mSum').textContent=money(manualSum());
+}
+function manualSum(){return manualItems.reduce((a,it)=>{const p=PRODUCTS.find(x=>x.id==it.id);return a+(p?p.price*it.qty:0)},0)}
+function manualSetId(i,id){manualItems[i].id=id;manualDraw()}
+function manualSetQty(i,q){q=parseInt(q)||1;manualItems[i].qty=Math.max(1,q);manualDraw()}
+function manualAddRow(){manualItems.push({id:PRODUCTS[0].id,qty:1});manualDraw()}
+function manualPaid(){
+ if(!manualItems.length){toast('Добавь хотя бы один товар');return}
+ const nick=$('mNick').value.trim()||'Клиент в магазине';
+ const phone=$('mPhone').value.trim()||'—';
+ let code=$('mCode').value.trim().toUpperCase().replace(/\s+/g,'');
+ if(code&&!/^УД-/.test(code))code='УД-'+code;
+ const items=manualItems.map(it=>{const p=PRODUCTS.find(x=>x.id==it.id);return {id:p.id,title:p.title,qty:it.qty,price:p.price}});
+ const sum=manualSum();
+ S.orders.push({id:'o'+Date.now(),code:code||('УД-'+String(1000+Math.floor(Math.random()*9000))),type:items.length>1?'cart':'item',items:items,total:sum,phone:phone,nick:nick,hours:0,expiresAt:Date.now(),cmt:'Оформлено вручную в магазине',status:'paid',reply:'',paidSum:sum,paidAt:Date.now()});
+ save();toast('Отмечено: получено '+money(sum));workerNav('req');
+}
 // init
 if(S.user&&!location.hash.includes('worker'))enter();
 //__END__
